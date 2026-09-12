@@ -15,10 +15,10 @@ npm start
 
 Open <http://127.0.0.1:8787>, connect Spotify, pair two songs.
 
-macOS suspends the watcher when the machine sleeps. To keep it polling with the lid shut, run
-`npm run start:awake` instead — it wraps the app in `caffeinate -is`, which stops the Mac sleeping
-at all while it runs. Only holds on AC power, and the machine stays fully awake, so mind the heat
-if it lives in a bag.
+macOS suspends the watcher whenever the machine sleeps, including when you close the lid.
+`npm run start:awake` wraps it in `caffeinate -is`, which stops idle sleep while the lid is open —
+it does **not** stop lid-close sleep. To run with the lid shut you need an external display
+attached (clamshell mode), `sudo pmset -a disablesleep 1`, or an always-on machine.
 
 ## Notes
 
