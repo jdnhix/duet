@@ -4,7 +4,9 @@ import { createChainTracker } from './chain.js';
 import { POLL_ACTIVE_MS, POLL_IDLE_MS, REPLAY_THRESHOLD_MS } from './config.js';
 import { log } from './log.js';
 import { findEnabledRuleFor } from './rules.js';
-import { addToQueue, getPlayback, SpotifyError, toTrack } from './spotify.js';
+import {
+  addToQueue, getPlayback, getQueue, nextQueuedUri, SpotifyError, toTrack,
+} from './spotify.js';
 
 let timer = null;
 let ticking = false;
@@ -37,6 +39,11 @@ async function onTrackStarted(track) {
     return;
   }
 
+  if (await isAlreadyNext(rule.follower.uri)) {
+    log('skip', `${rule.follower.name} is already up next`, { trigger: track.name });
+    return;
+  }
+
   try {
     await addToQueue(rule.follower.uri);
     tracker.confirmQueued(rule.follower.uri);
@@ -46,6 +53,19 @@ async function onTrackStarted(track) {
     });
   } catch (error) {
     handleSpotifyError(error, `queueing ${rule.follower.name}`);
+  }
+}
+
+/**
+ * Whether the follower is already the next track, so queueing it would only add a
+ * duplicate. A lookup that fails answers no: a second copy beats missing the pair.
+ */
+async function isAlreadyNext(uri) {
+  try {
+    return nextQueuedUri(await getQueue()) === uri;
+  } catch (error) {
+    handleSpotifyError(error, 'reading the queue');
+    return false;
   }
 }
 

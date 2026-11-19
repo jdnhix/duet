@@ -58,6 +58,20 @@ export function getPlayback() {
   return request('/me/player');
 }
 
+/**
+ * The upcoming tracks Spotify would play next. The response mixes items the listener
+ * queued by hand with the rest of the current context, in play order and with no flag
+ * telling the two apart.
+ */
+export function getQueue() {
+  return request('/me/player/queue');
+}
+
+/** The URI Spotify would play after the current track, or null when nothing is lined up. */
+export function nextQueuedUri(queue) {
+  return queue?.queue?.[0]?.uri || null;
+}
+
 export function addToQueue(uri) {
   return request(`/me/player/queue?uri=${encodeURIComponent(uri)}`, { method: 'POST' });
 }

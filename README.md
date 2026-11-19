@@ -25,6 +25,9 @@ attached (clamshell mode), `sudo pmset -a disablesleep 1`, or an always-on machi
 - Spotify has no reorder or remove queue API, only add. The partner goes in ahead of the playlist's
   next track but behind anything you queued manually.
 - A→B→C chains. A→B→A queues B once, then stops.
+- If the partner is already the next track, Duet leaves it alone instead of adding a second
+  copy. Further back in the queue it still fires, since Spotify does not say which upcoming
+  tracks were queued by hand and which are just the playlist.
 - A pair fires when its trigger starts. Replaying the trigger fires it again.
 - One partner per song.
 - Tokens, pairs and logs live in `~/.duet/`.
