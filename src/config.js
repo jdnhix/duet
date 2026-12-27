@@ -35,8 +35,14 @@ export const PUBLIC_DIR = path.join(ROOT, 'public');
 export const PORT = Number(process.env.PORT || 8787);
 export const HOST = '127.0.0.1';
 
-// Spotify rejects `localhost`; the redirect URI has to be the loopback IP literal.
-export const REDIRECT_URI = `http://${HOST}:${PORT}/callback`;
+/** Where Spotify sends the browser after login. publicUrl is the address Duet is opened at, if proxied. */
+export function buildRedirectUri(publicUrl, port) {
+  // Spotify rejects `localhost`; without a public URL it has to be the loopback IP literal.
+  const base = publicUrl?.trim() || `http://${HOST}:${port}`;
+  return `${base.replace(/\/+$/, '')}/callback`;
+}
+
+export const REDIRECT_URI = buildRedirectUri(process.env.DUET_PUBLIC_URL, PORT);
 export const CLIENT_ID = process.env.SPOTIFY_CLIENT_ID || '';
 export const SCOPES = [
   'user-read-playback-state',

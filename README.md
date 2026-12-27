@@ -32,6 +32,19 @@ attached (clamshell mode), `sudo pmset -a disablesleep 1`, or an always-on machi
 - One partner per song.
 - Tokens, pairs and logs live in `~/.duet/`.
 
+## Access from other devices
+
+Duet has no login, so it only listens on `127.0.0.1`. Don't expose it to the internet. To reach
+it from your phone or another machine, put it on your private [Tailscale](https://tailscale.com)
+network:
+
+1. On the machine running Duet: `tailscale serve --bg 8787`. It prints an `https://….ts.net` URL.
+2. Set `DUET_PUBLIC_URL` in `.env` to that URL and restart Duet.
+3. Add that URL plus `/callback` as a redirect URI in the Spotify dashboard.
+
+Use `serve`, not `funnel`: `funnel` makes it public. With `DUET_PUBLIC_URL` set, connect Spotify
+from that URL rather than `127.0.0.1`.
+
 ## Run at login
 
 ```sh

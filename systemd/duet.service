@@ -1,0 +1,23 @@
+# Duet on a Linux server. Expects the project in /opt/duet, a `duet` system user,
+# and data in /var/lib/duet (systemd creates it).
+[Unit]
+Description=Duet Spotify watcher
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=duet
+WorkingDirectory=/opt/duet
+Environment=NODE_ENV=production DUET_DATA_DIR=/var/lib/duet
+ExecStart=/usr/bin/node src/index.js
+StateDirectory=duet
+StateDirectoryMode=0700
+Restart=always
+RestartSec=10
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
