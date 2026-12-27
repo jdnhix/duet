@@ -1,5 +1,6 @@
 const selection = { trigger: null, follower: null };
 let lastEventAt = null;
+let renderedEvents = null;
 let triggerUris = new Set();
 
 const $ = (id) => document.getElementById(id);
@@ -41,6 +42,43 @@ function toast(message) {
   el.hidden = false;
   clearTimeout(toast.timer);
   toast.timer = setTimeout(() => { el.hidden = true; }, 4000);
+}
+
+// ---- tabs ----
+
+const TABS = ['pairs', 'activity'];
+
+function showTab(name) {
+  for (const tab of TABS) {
+    const active = tab === name;
+    $(`tab-${tab}`).setAttribute('aria-selected', String(active));
+    $(`tab-${tab}`).tabIndex = active ? 0 : -1;
+    $(`panel-${tab}`).hidden = !active;
+  }
+}
+
+function setupTabs() {
+  // The tab lives in the URL hash, so a refresh or bookmark lands on the same one.
+  const fromHash = () => (TABS.includes(location.hash.slice(1)) ? location.hash.slice(1) : TABS[0]);
+
+  for (const [index, tab] of TABS.entries()) {
+    const button = $(`tab-${tab}`);
+    button.onclick = () => {
+      history.replaceState(null, '', `#${tab}`);
+      showTab(tab);
+      window.scrollTo(0, 0);
+    };
+    button.onkeydown = (event) => {
+      const step = { ArrowRight: 1, ArrowLeft: -1 }[event.key];
+      if (!step) return;
+      const next = $(`tab-${TABS[(index + step + TABS.length) % TABS.length]}`);
+      next.focus();
+      next.click();
+    };
+  }
+
+  window.addEventListener('hashchange', () => showTab(fromHash()));
+  showTab(fromHash());
 }
 
 // ---- pair builder ----
@@ -139,7 +177,7 @@ async function loadRules() {
   const { rules, cycles } = await response.json();
   triggerUris = new Set(rules.filter((rule) => rule.enabled).map((rule) => rule.trigger.uri));
 
-  $('rule-count').textContent = rules.length ? `(${rules.length})` : '';
+  $('rule-count').textContent = rules.length || '';
   const container = $('rules');
 
   if (!rules.length) {
@@ -152,13 +190,11 @@ async function loadRules() {
     row.className = `rule${rule.enabled ? '' : ' disabled'}`;
 
     const arrow = document.createElement('span');
-    arrow.className = 'muted';
+    arrow.className = 'rule-arrow';
     arrow.textContent = '→';
 
     const right = document.createElement('div');
-    right.style.display = 'flex';
-    right.style.alignItems = 'center';
-    right.style.gap = '8px';
+    right.className = 'follower';
     right.append(trackNode(rule.follower));
     if (cycles.includes(rule.id)) {
       const badge = document.createElement('span');
@@ -169,8 +205,11 @@ async function loadRules() {
     }
 
     const toggle = document.createElement('button');
-    toggle.className = 'link';
-    toggle.textContent = rule.enabled ? 'Disable' : 'Enable';
+    toggle.className = 'switch';
+    toggle.setAttribute('role', 'switch');
+    toggle.setAttribute('aria-checked', String(rule.enabled));
+    toggle.setAttribute('aria-label', `${rule.trigger.name} pair enabled`);
+    toggle.title = rule.enabled ? 'Disable' : 'Enable';
     toggle.onclick = async () => {
       await fetch(`/api/rules/${rule.id}`, {
         method: 'PATCH',
@@ -181,9 +220,12 @@ async function loadRules() {
     };
 
     const remove = document.createElement('button');
-    remove.className = 'link danger';
-    remove.textContent = 'Delete';
+    remove.className = 'link danger remove';
+    remove.textContent = '✕';
+    remove.title = 'Delete';
+    remove.setAttribute('aria-label', `Delete ${rule.trigger.name} pair`);
     remove.onclick = async () => {
+      if (!confirm(`Delete this pair?\n\n${rule.trigger.name} → ${rule.follower.name}`)) return;
       await fetch(`/api/rules/${rule.id}`, { method: 'DELETE' });
       loadRules();
     };
@@ -208,13 +250,17 @@ function renderAccount(status) {
   }
 
   const name = status.profile?.name || 'Spotify';
-  const free = status.profile && status.profile.product !== 'premium';
+  // Spotify doesn't always report the plan, so only warn when it says it isn't Premium.
+  const free = status.profile?.product && status.profile.product !== 'premium';
   el.innerHTML = '';
 
   const pill = document.createElement('span');
   pill.className = 'pill';
   pill.innerHTML = '<span class="dot on"></span>';
-  pill.append(free ? `${name} - Premium required` : name);
+  const label = document.createElement('span');
+  label.className = 'pill-name';
+  label.textContent = free ? `${name} - Premium required` : name;
+  pill.append(label);
 
   const out = document.createElement('button');
   out.className = 'link';
@@ -245,39 +291,65 @@ function renderNowPlaying(nowPlaying) {
   card.classList.toggle('is-trigger', isTrigger);
 
   const note = document.createElement('span');
-  note.className = 'muted';
+  note.className = 'now-note';
   const state = nowPlaying.isPlaying ? '' : 'paused - ';
   note.textContent = isTrigger ? `${state}paired, partner queued` : `${state}no pair`;
   body.append(note);
 }
 
-function formatStamp(iso) {
-  const at = new Date(iso);
-  const date = at.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
-  const time = at.toLocaleTimeString(undefined, {
-    hour: 'numeric',
-    minute: '2-digit',
-    second: '2-digit',
-  });
-  return `${date} ${time}`;
+function dayLabel(at) {
+  const today = new Date();
+  const yesterday = new Date();
+  yesterday.setDate(today.getDate() - 1);
+  if (at.toDateString() === today.toDateString()) return 'Today';
+  if (at.toDateString() === yesterday.toDateString()) return 'Yesterday';
+  return at.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
 }
 
-function renderEvents(events) {
-  $('events').replaceChildren(...events.slice(0, 40).map((event) => {
+function drawEvents(events) {
+  if (!events.length) {
+    $('events').innerHTML = '<p class="muted">Nothing yet. Play a song on Spotify.</p>';
+    return;
+  }
+
+  let lastDay = null;
+  $('events').replaceChildren(...events.flatMap((event) => {
+    const at = new Date(event.at);
     const row = document.createElement('div');
     row.className = `event ${event.level}`;
 
     const time = document.createElement('time');
     time.dateTime = event.at;
-    time.title = new Date(event.at).toLocaleString();
-    time.textContent = formatStamp(event.at);
+    time.title = at.toLocaleString();
+    time.textContent = at.toLocaleTimeString(undefined, {
+      hour: 'numeric',
+      minute: '2-digit',
+      second: '2-digit',
+    });
 
     const text = document.createElement('span');
     text.textContent = event.message;
 
     row.append(time, text);
-    return row;
+
+    const day = dayLabel(at);
+    if (day === lastDay) return [row];
+    lastDay = day;
+    const heading = document.createElement('h3');
+    heading.className = 'day';
+    heading.textContent = day;
+    return [heading, row];
   }));
+}
+
+function renderEvents(events) {
+  // Redraw only on change, so polling doesn't disturb scrolling or selected text. The date is
+  // part of the key because the Today heading goes stale at midnight.
+  const key = JSON.stringify([new Date().toDateString(), events]);
+  if (key !== renderedEvents) {
+    drawEvents(events);
+    renderedEvents = key;
+  }
 
   const newest = events[0];
   if (newest && newest.level === 'fired' && newest.at !== lastEventAt) {
@@ -299,6 +371,7 @@ async function refreshStatus() {
   }
 }
 
+setupTabs();
 setupSlot('trigger');
 setupSlot('follower');
 loadRules();
