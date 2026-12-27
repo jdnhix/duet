@@ -1,7 +1,7 @@
 const selection = { trigger: null, follower: null };
 let lastEventAt = null;
 let renderedEvents = null;
-let triggerUris = new Set();
+let latestEvents = [];
 
 const $ = (id) => document.getElementById(id);
 
@@ -175,7 +175,6 @@ $('create').onclick = async () => {
 async function loadRules() {
   const response = await fetch('/api/rules');
   const { rules, cycles } = await response.json();
-  triggerUris = new Set(rules.filter((rule) => rule.enabled).map((rule) => rule.trigger.uri));
 
   $('rule-count').textContent = rules.length || '';
   const container = $('rules');
@@ -204,6 +203,11 @@ async function loadRules() {
       right.append(badge);
     }
 
+    const fired = document.createElement('span');
+    fired.className = 'fired-count';
+    fired.textContent = rule.firedCount ? `Queued ${rule.firedCount}\u00d7` : 'Not queued yet';
+    if (rule.lastFiredAt) fired.title = `Last queued ${new Date(rule.lastFiredAt).toLocaleString()}`;
+
     const toggle = document.createElement('button');
     toggle.className = 'switch';
     toggle.setAttribute('role', 'switch');
@@ -230,7 +234,7 @@ async function loadRules() {
       loadRules();
     };
 
-    row.append(trackNode(rule.trigger), arrow, right, toggle, remove);
+    row.append(trackNode(rule.trigger), arrow, right, fired, toggle, remove);
     return row;
   }));
 }
@@ -273,6 +277,15 @@ function renderAccount(status) {
   el.append(pill, out);
 }
 
+const PAIR_STATUS = {
+  queueing: (name) => `Queuing ${name}\u2026`,
+  queued: (name) => `Queued ${name} to play next`,
+  'already-next': (name) => `${name} is already up next`,
+  loop: (name) => `Paired with ${name}, which already played in this chain`,
+  failed: (name) => `Couldn't queue ${name}`,
+  waiting: (name) => `Paired with ${name}, starting the next time this plays`,
+};
+
 function renderNowPlaying(nowPlaying) {
   const card = $('now');
   const body = $('now-body');
@@ -280,20 +293,21 @@ function renderNowPlaying(nowPlaying) {
   if (!nowPlaying) {
     body.className = 'now-body muted';
     body.textContent = 'Nothing playing';
-    card.classList.remove('is-trigger');
+    card.classList.remove('is-trigger', 'is-failed');
     return;
   }
 
   body.className = 'now-body';
   body.replaceChildren(trackNode(nowPlaying));
 
-  const isTrigger = triggerUris.has(nowPlaying.uri);
-  card.classList.toggle('is-trigger', isTrigger);
+  const { pair } = nowPlaying;
+  card.classList.toggle('is-trigger', Boolean(pair) && pair.state !== 'failed');
+  card.classList.toggle('is-failed', pair?.state === 'failed');
 
   const note = document.createElement('span');
   note.className = 'now-note';
-  const state = nowPlaying.isPlaying ? '' : 'paused - ';
-  note.textContent = isTrigger ? `${state}paired, partner queued` : `${state}no pair`;
+  const paused = nowPlaying.isPlaying ? '' : 'Paused \u00b7 ';
+  note.textContent = paused + (pair ? PAIR_STATUS[pair.state](pair.follower) : 'No pair');
   body.append(note);
 }
 
@@ -306,9 +320,52 @@ function dayLabel(at) {
   return at.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
 }
 
-function drawEvents(events) {
+const FILTERS = {
+  all: { levels: null, empty: 'Nothing yet. Play a song on Spotify.' },
+  queued: { levels: ['fired'], empty: 'No songs queued recently.' },
+  problems: { levels: ['error', 'warn'], empty: 'No recent problems.' },
+};
+let filter = localStorage.getItem('duet-filter');
+if (!Object.hasOwn(FILTERS, filter)) filter = 'all';
+
+function setupFilters() {
+  const buttons = [...$('filters').children];
+  const mark = () => buttons.forEach((button) => {
+    button.setAttribute('aria-pressed', String(button.dataset.filter === filter));
+  });
+  for (const button of buttons) {
+    button.onclick = () => {
+      filter = button.dataset.filter;
+      localStorage.setItem('duet-filter', filter);
+      mark();
+      drawEvents(latestEvents);
+    };
+  }
+  mark();
+}
+
+function repeatNote(event) {
+  const first = new Date(event.firstAt);
+  const sameDay = first.toDateString() === new Date(event.at).toDateString();
+  const since = first.toLocaleString(undefined, {
+    ...(sameDay ? {} : { month: 'short', day: 'numeric' }),
+    hour: 'numeric',
+    minute: '2-digit',
+  });
+  const note = document.createElement('span');
+  note.className = 'repeat';
+  note.textContent = ` ${event.count}\u00d7 since ${since}`;
+  return note;
+}
+
+function drawEvents(allEvents) {
+  const { levels, empty } = FILTERS[filter];
+  const events = levels ? allEvents.filter((event) => levels.includes(event.level)) : allEvents;
   if (!events.length) {
-    $('events').innerHTML = '<p class="muted">Nothing yet. Play a song on Spotify.</p>';
+    const note = document.createElement('p');
+    note.className = 'muted';
+    note.textContent = empty;
+    $('events').replaceChildren(note);
     return;
   }
 
@@ -329,6 +386,7 @@ function drawEvents(events) {
 
     const text = document.createElement('span');
     text.textContent = event.message;
+    if (event.count) text.append(repeatNote(event));
 
     row.append(time, text);
 
@@ -343,6 +401,7 @@ function drawEvents(events) {
 }
 
 function renderEvents(events) {
+  latestEvents = events;
   // Redraw only on change, so polling doesn't disturb scrolling or selected text. The date is
   // part of the key because the Today heading goes stale at midnight.
   const key = JSON.stringify([new Date().toDateString(), events]);
@@ -353,7 +412,10 @@ function renderEvents(events) {
 
   const newest = events[0];
   if (newest && newest.level === 'fired' && newest.at !== lastEventAt) {
-    if (lastEventAt !== null) toast(newest.message);
+    if (lastEventAt !== null) {
+      toast(newest.message);
+      loadRules(); // its count just went up
+    }
     lastEventAt = newest.at;
   } else if (newest && lastEventAt === null) {
     lastEventAt = newest.at;
@@ -372,6 +434,7 @@ async function refreshStatus() {
 }
 
 setupTabs();
+setupFilters();
 setupSlot('trigger');
 setupSlot('follower');
 loadRules();

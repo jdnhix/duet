@@ -8,6 +8,24 @@ const LINE = /^(\S+) \[(\w+)\] (.*?)( \{.*\})?$/;
 
 const events = loadHistory();
 
+/**
+ * Add an event, folding a repeat of the previous problem into it so an overnight outage
+ * takes one slot instead of pushing everything else out. The log file keeps every line.
+ */
+function append(list, event) {
+  const previous = list.at(-1);
+  const repeats = ['error', 'warn'].includes(event.level) &&
+    previous?.level === event.level && previous.message === event.message;
+  if (!repeats) {
+    list.push(event);
+    return;
+  }
+  previous.firstAt ??= previous.at;
+  previous.count = (previous.count || 1) + 1;
+  previous.at = event.at;
+  previous.detail = event.detail;
+}
+
 /** Read the tail of the log file so the activity feed survives a restart. */
 function loadHistory() {
   let text;
@@ -44,7 +62,7 @@ function loadHistory() {
         // Leave it off rather than dropping the whole event.
       }
     }
-    parsed.push({ at, level, message, detail: parsedDetail });
+    append(parsed, { at, level, message, detail: parsedDetail });
   }
   return parsed.slice(-RING_SIZE);
 }
@@ -56,7 +74,7 @@ function loadHistory() {
 export function log(level, message, detail = null) {
   const event = { at: new Date().toISOString(), level, message, detail };
 
-  events.push(event);
+  append(events, event);
   if (events.length > RING_SIZE) events.shift();
 
   const line = `${event.at} [${level}] ${message}${detail ? ` ${JSON.stringify(detail)}` : ''}`;

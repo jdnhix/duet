@@ -1,9 +1,10 @@
+import { createOutageMonitor, sendAlert, sendAlertThrottled } from './alerts.js';
 import { isAuthed } from './auth.js';
 import { idleDelayMs } from './backoff.js';
 import { createChainTracker } from './chain.js';
 import { POLL_ACTIVE_MS, POLL_IDLE_MS, REPLAY_THRESHOLD_MS } from './config.js';
 import { log } from './log.js';
-import { findEnabledRuleFor } from './rules.js';
+import { findEnabledRuleFor, recordFired } from './rules.js';
 import {
   addToQueue, getPlayback, getQueue, nextQueuedUri, SpotifyError, toTrack,
 } from './spotify.js';
@@ -14,9 +15,11 @@ let stopped = true;
 
 let lastSeen = null;    // { uri, progressMs } from the previous poll
 let nowPlaying = null;  // what the UI shows
+let outcome = null;     // { state, follower }: what this play's pair led to, if it has one
 let idleSince = null;   // when playback last went quiet, for poll backoff
 
 const tracker = createChainTracker();
+const outage = createOutageMonitor({ send: sendAlert });
 
 const throttledLogs = new Map();
 
@@ -31,15 +34,21 @@ async function onTrackStarted(track) {
   const rule = findEnabledRuleFor(track.uri);
   const action = tracker.decide(track.uri, rule);
 
+  outcome = null;
   if (action === 'none') return;
+
+  const settle = (state) => { outcome = { state, follower: rule.follower.name }; };
   if (action === 'loop') {
+    settle('loop');
     log('skip', `Loop blocked: ${rule.follower.name} is already in this chain`, {
       trigger: track.name,
     });
     return;
   }
 
+  settle('queueing');
   if (await isAlreadyNext(rule.follower.uri)) {
+    settle('already-next');
     log('skip', `${rule.follower.name} is already up next`, { trigger: track.name });
     return;
   }
@@ -47,13 +56,20 @@ async function onTrackStarted(track) {
   try {
     await addToQueue(rule.follower.uri);
     tracker.confirmQueued(rule.follower.uri);
+    settle('queued');
     log('fired', `Queued ${rule.follower.name} after ${track.name}`, {
       trigger: track.name,
       follower: `${rule.follower.name} - ${rule.follower.artist}`,
     });
   } catch (error) {
+    settle('failed');
     handleSpotifyError(error, `queueing ${rule.follower.name}`);
+    if (error.status === 403) {
+      sendAlertThrottled('queue-refused', `\u26a0\ufe0f Spotify refused to let Duet queue ${rule.follower.name}. Your Premium plan may have lapsed, or the device you're playing on may not allow it.`);
+    }
+    return;
   }
+  recordFired(rule.id);
 }
 
 /**
@@ -102,8 +118,11 @@ async function tick() {
     state = await getPlayback();
   } catch (error) {
     handleSpotifyError(error, 'reading playback');
+    // Without a login this is a sign-out, which has its own alert.
+    if (isAuthed() && error.status !== 404) outage.failure(error.message);
     return idle();
   }
+  outage.success();
 
   if (!state?.item || state.item.type !== 'track') {
     lastSeen = null;
@@ -175,6 +194,12 @@ export function resetChain() {
   wake();
 }
 
+/** The current track plus `pair`: what happened with its partner, or null if it has none. */
 export function getNowPlaying() {
-  return nowPlaying;
+  if (!nowPlaying) return null;
+  if (outcome) return { ...nowPlaying, pair: outcome };
+
+  // Paired after this play began, so it only takes effect next time.
+  const rule = findEnabledRuleFor(nowPlaying.uri);
+  return { ...nowPlaying, pair: rule && { state: 'waiting', follower: rule.follower.name } };
 }

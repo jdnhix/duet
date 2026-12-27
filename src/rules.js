@@ -15,7 +15,10 @@ function read() {
 }
 
 function write(store) {
-  fs.writeFileSync(RULES_FILE, JSON.stringify(store, null, 2));
+  // Swap the file in whole: a crash halfway through a write would lose every pair.
+  const temp = `${RULES_FILE}.tmp`;
+  fs.writeFileSync(temp, JSON.stringify(store, null, 2), { mode: 0o600 });
+  fs.renameSync(temp, RULES_FILE);
 }
 
 export function listRules() {
@@ -60,6 +63,17 @@ export function updateRule(id, patch) {
   if (typeof patch.enabled === 'boolean') rule.enabled = patch.enabled;
   write(store);
   return rule;
+}
+
+/** Count a successful queueing. The pair may have been deleted meanwhile, which is fine. */
+export function recordFired(id) {
+  const store = read();
+  const rule = store.rules.find((candidate) => candidate.id === id);
+  if (!rule) return;
+
+  rule.firedCount = (rule.firedCount || 0) + 1;
+  rule.lastFiredAt = new Date().toISOString();
+  write(store);
 }
 
 export function deleteRule(id) {

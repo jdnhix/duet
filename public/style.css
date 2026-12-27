@@ -25,7 +25,7 @@ body {
   justify-content: space-between;
   gap: 16px;
   flex-wrap: wrap;
-  padding: 20px 24px;
+  padding: calc(20px + env(safe-area-inset-top)) 24px 20px;
   border-bottom: 1px solid var(--line);
 }
 
@@ -95,6 +95,8 @@ div.panel { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
 .now-body { display: flex; align-items: center; gap: 12px; }
 .now-note { color: var(--muted); }
 .now.is-trigger { border-color: var(--accent); }
+.now.is-failed { border-color: var(--danger); }
+.now.is-failed .now-note { color: var(--danger); }
 
 .builder {
   display: grid;
@@ -194,7 +196,7 @@ button:disabled { opacity: 0.45; cursor: default; }
 
 .rule {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto auto;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) 96px auto auto;
   gap: 12px;
   align-items: center;
   padding: 10px 0;
@@ -204,6 +206,8 @@ button:disabled { opacity: 0.45; cursor: default; }
 .rule.disabled .track, .rule.disabled .rule-arrow { opacity: 0.45; }
 .rule-arrow { color: var(--muted); }
 .follower { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.fired-count { color: var(--muted); font-size: 12px; text-align: right; font-variant-numeric: tabular-nums; }
+.rule.disabled .fired-count { opacity: 0.45; }
 .remove { min-width: 32px; min-height: 32px; }
 
 .switch {
@@ -234,6 +238,11 @@ button:disabled { opacity: 0.45; cursor: default; }
   padding: 1px 8px;
   white-space: nowrap;
 }
+
+.filters { display: flex; gap: 8px; margin-bottom: 16px; }
+.filters button { border-radius: 999px; padding: 5px 14px; font-size: 13px; background: none; color: var(--muted); }
+.filters button[aria-pressed="true"] { background: #21262d; border-color: var(--accent); color: var(--text); }
+.repeat { color: var(--muted); }
 
 .events {
   display: grid;
@@ -354,9 +363,11 @@ button:disabled { opacity: 0.45; cursor: default; }
   .rule > .track { grid-area: 1 / 1 / 2 / 3; }
   .rule-arrow { grid-area: 2 / 1; text-align: center; }
   .follower { grid-area: 2 / 2; }
-  .switch { grid-area: 1 / 3 / 3 / 4; }
-  .remove { grid-area: 1 / 4 / 3 / 5; min-width: 44px; min-height: 44px; margin-right: -10px; }
+  .fired-count { grid-area: 3 / 2; text-align: left; }
+  .switch { grid-area: 1 / 3 / 4 / 4; }
+  .remove { grid-area: 1 / 4 / 4 / 5; min-width: 44px; min-height: 44px; margin-right: -10px; }
 
+  .filters button { min-height: 44px; flex: 1; }
   .event { gap: 10px; }
   .toast {
     bottom: calc(68px + env(safe-area-inset-bottom));

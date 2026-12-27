@@ -45,6 +45,12 @@ network:
 Use `serve`, not `funnel`: `funnel` makes it public. With `DUET_PUBLIC_URL` set, connect Spotify
 from that URL rather than `127.0.0.1`.
 
+## Alerts
+
+Set `DISCORD_WEBHOOK_URL` in `.env` to get a Discord message when Spotify signs Duet out, when it
+can't reach Spotify for 10 minutes (and again once it recovers), or when Spotify refuses to queue a
+song. Duet can't report its own machine being down.
+
 ## Run at login
 
 ```sh

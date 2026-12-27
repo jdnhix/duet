@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
-import { CLIENT_ID, REDIRECT_URI, SCOPES, TOKENS_FILE } from './config.js';
+import { sendAlert } from './alerts.js';
+import { APP_URL, CLIENT_ID, REDIRECT_URI, SCOPES, TOKENS_FILE } from './config.js';
 import { log } from './log.js';
 
 const AUTHORIZE_URL = 'https://accounts.spotify.com/authorize';
@@ -122,6 +123,7 @@ async function refresh() {
     if (payload.error === 'invalid_grant') {
       logout();
       log('error', 'Spotify refresh token was rejected. Reconnect from the Duet UI.');
+      sendAlert(`\u26a0\ufe0f Duet was signed out of Spotify, so pairs aren't being queued. Reconnect here: ${APP_URL}`);
     }
     throw new Error(`Token refresh failed: ${payload.error_description || payload.error}`);
   }

@@ -44,6 +44,10 @@ export function buildRedirectUri(publicUrl, port) {
 
 export const REDIRECT_URI = buildRedirectUri(process.env.DUET_PUBLIC_URL, PORT);
 export const CLIENT_ID = process.env.SPOTIFY_CLIENT_ID || '';
+/** Where to open Duet from another device, or the loopback address. */
+export const APP_URL = REDIRECT_URI.replace(/callback$/, '');
+/** Optional. Anyone holding this URL can post to the channel, so treat it as a secret. */
+export const DISCORD_WEBHOOK_URL = process.env.DISCORD_WEBHOOK_URL?.trim() || '';
 export const SCOPES = [
   'user-read-playback-state',
   'user-modify-playback-state',
